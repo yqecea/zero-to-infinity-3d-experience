@@ -3284,6 +3284,15 @@
             { id: 'frontier', start: 9200, end: 10000 }
         ];
 
+        // Cache DOM elements for performance
+        const sectionElements = {};
+        sections.forEach(s => {
+            sectionElements[s.id] = document.getElementById(s.id);
+        });
+        const depthProgressEl = document.getElementById('depthProgress');
+        const depthMarkersEls = document.querySelectorAll('.depth-marker');
+        let lastUiDepth = -1;
+
         // ==========================================
         // 0. UTILS: SCRAMBLE TEXT & MAGNETIC
         // ==========================================
@@ -3592,6 +3601,13 @@
                 // Smooth depth interpolation
                 currentDepth += (targetDepth - currentDepth) * 0.08;
 
+                // Update HUD if depth changed significantly
+                if (Math.abs(currentDepth - lastUiDepth) > 0.1) {
+                    updateHUD(currentDepth);
+                    updateDepthIndicator(currentDepth);
+                    lastUiDepth = currentDepth;
+                }
+
                 // Update camera Z based on depth
                 const normalizedDepth = currentDepth / maxDepth;
                 tunnelCamera.position.z = 100 - normalizedDepth * 1300;
@@ -3751,12 +3767,6 @@
             // Update target depth based on scroll
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + e.deltaY * depthSensitivity / 10));
 
-            // Update HUD sections
-            updateHUD(currentDepth);
-
-            // Update depth indicator
-            updateDepthIndicator(currentDepth);
-
         }, { passive: false });
 
         // ==========================================
@@ -3805,10 +3815,6 @@
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + deltaY * 5.0));
             touchStartY = touchY;
 
-            // Update HUD
-            updateHUD(currentDepth);
-            updateDepthIndicator(currentDepth);
-
         }, { passive: false });
 
         document.addEventListener('touchend', (e) => {
@@ -3826,7 +3832,7 @@
         // ==========================================
         function updateHUD(depth) {
             sections.forEach(s => {
-                const el = document.getElementById(s.id);
+                const el = sectionElements[s.id];
                 if (!el) return;
 
                 const fadeRange = 200; // Depth units for fade in/out
@@ -3859,7 +3865,7 @@
             });
 
             // Update depth markers
-            document.querySelectorAll('.depth-marker').forEach(marker => {
+            depthMarkersEls.forEach(marker => {
                 const sectionId = marker.dataset.section;
                 const section = sections.find(s => s.id === sectionId);
                 if (section && depth >= section.start && depth <= section.end) {
@@ -3871,10 +3877,9 @@
         }
 
         function updateDepthIndicator(depth) {
-            const progress = document.getElementById('depthProgress');
-            if (progress) {
+            if (depthProgressEl) {
                 const percentage = (depth / maxDepth) * 100;
-                progress.style.height = percentage + '%';
+                depthProgressEl.style.height = percentage + '%';
             }
         }
 
