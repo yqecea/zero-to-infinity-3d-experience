@@ -3284,6 +3284,13 @@
             { id: 'frontier', start: 9200, end: 10000 }
         ];
 
+        // ⚡ Bolt Optimization: Cache DOM elements
+        // This prevents expensive DOM queries during the high-frequency animation loop
+        const depthProgressEl = document.getElementById('depthProgress');
+        const depthMarkers = document.querySelectorAll('.depth-marker');
+        // Pre-fetch section elements
+        sections.forEach(s => s.el = document.getElementById(s.id));
+
         // ==========================================
         // 0. UTILS: SCRAMBLE TEXT & MAGNETIC
         // ==========================================
@@ -3583,6 +3590,7 @@
             const speedLinesEl = document.getElementById('speedLines');
             let frameCount = 0;
             let lastVelocity = 0;
+            let lastRenderedDepth = -1;
 
             // Animation loop (OPTIMIZED)
             function animateTunnel() {
@@ -3692,6 +3700,14 @@
                     lastVelocity = scrollVelocity;
                 }
 
+                // ⚡ Bolt Optimization: Decoupled UI Updates
+                // Only update HUD if depth has changed significantly to save CPU
+                if (Math.abs(currentDepth - lastRenderedDepth) > 0.01) {
+                    updateHUD(currentDepth);
+                    updateDepthIndicator(currentDepth);
+                    lastRenderedDepth = currentDepth;
+                }
+
                 tunnelRenderer.render(tunnelScene, tunnelCamera);
             }
             animateTunnel();
@@ -3751,12 +3767,6 @@
             // Update target depth based on scroll
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + e.deltaY * depthSensitivity / 10));
 
-            // Update HUD sections
-            updateHUD(currentDepth);
-
-            // Update depth indicator
-            updateDepthIndicator(currentDepth);
-
         }, { passive: false });
 
         // ==========================================
@@ -3805,10 +3815,6 @@
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + deltaY * 5.0));
             touchStartY = touchY;
 
-            // Update HUD
-            updateHUD(currentDepth);
-            updateDepthIndicator(currentDepth);
-
         }, { passive: false });
 
         document.addEventListener('touchend', (e) => {
@@ -3826,7 +3832,8 @@
         // ==========================================
         function updateHUD(depth) {
             sections.forEach(s => {
-                const el = document.getElementById(s.id);
+                // ⚡ Bolt Optimization: Use cached element
+                const el = s.el;
                 if (!el) return;
 
                 const fadeRange = 200; // Depth units for fade in/out
@@ -3859,7 +3866,8 @@
             });
 
             // Update depth markers
-            document.querySelectorAll('.depth-marker').forEach(marker => {
+            // ⚡ Bolt Optimization: Use cached elements
+            depthMarkers.forEach(marker => {
                 const sectionId = marker.dataset.section;
                 const section = sections.find(s => s.id === sectionId);
                 if (section && depth >= section.start && depth <= section.end) {
@@ -3871,7 +3879,8 @@
         }
 
         function updateDepthIndicator(depth) {
-            const progress = document.getElementById('depthProgress');
+            // ⚡ Bolt Optimization: Use cached element
+            const progress = depthProgressEl;
             if (progress) {
                 const percentage = (depth / maxDepth) * 100;
                 progress.style.height = percentage + '%';
