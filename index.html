@@ -3284,6 +3284,20 @@
             { id: 'frontier', start: 9200, end: 10000 }
         ];
 
+        // Cache for DOM elements and state
+        let lastDepth = -1;
+
+        // Pre-cache DOM elements to avoid repetitive queries
+        const sectionCache = sections.map(s => ({
+            ...s,
+            el: document.getElementById(s.id)
+        }));
+
+        const markerCache = Array.from(document.querySelectorAll('.depth-marker')).map(el => ({
+            el,
+            sectionId: el.dataset.section
+        }));
+
         // ==========================================
         // 0. UTILS: SCRAMBLE TEXT & MAGNETIC
         // ==========================================
@@ -3294,7 +3308,6 @@
                 this.originalText = element.innerText;
                 this.chars = chars;
                 this.frameId = null;
-                this.update = this.update.bind(this);
             }
 
             start(duration = 1000) {
@@ -3592,6 +3605,13 @@
                 // Smooth depth interpolation
                 currentDepth += (targetDepth - currentDepth) * 0.08;
 
+                // UI Updates (Decoupled from scroll events) - Dirty checking
+                if (Math.abs(currentDepth - lastDepth) > 0.1) {
+                    updateHUD(currentDepth);
+                    updateDepthIndicator(currentDepth);
+                    lastDepth = currentDepth;
+                }
+
                 // Update camera Z based on depth
                 const normalizedDepth = currentDepth / maxDepth;
                 tunnelCamera.position.z = 100 - normalizedDepth * 1300;
@@ -3751,12 +3771,6 @@
             // Update target depth based on scroll
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + e.deltaY * depthSensitivity / 10));
 
-            // Update HUD sections
-            updateHUD(currentDepth);
-
-            // Update depth indicator
-            updateDepthIndicator(currentDepth);
-
         }, { passive: false });
 
         // ==========================================
@@ -3805,10 +3819,6 @@
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + deltaY * 5.0));
             touchStartY = touchY;
 
-            // Update HUD
-            updateHUD(currentDepth);
-            updateDepthIndicator(currentDepth);
-
         }, { passive: false });
 
         document.addEventListener('touchend', (e) => {
@@ -3825,8 +3835,9 @@
         // 4. HUD OVERLAY CONTROLLER
         // ==========================================
         function updateHUD(depth) {
-            sections.forEach(s => {
-                const el = document.getElementById(s.id);
+            // Use cached sections
+            sectionCache.forEach(s => {
+                const el = s.el;
                 if (!el) return;
 
                 const fadeRange = 200; // Depth units for fade in/out
@@ -3845,27 +3856,31 @@
 
                     opacity = Math.max(0, Math.min(1, opacity));
 
+                    // Only update DOM if necessary
                     if (opacity > 0) {
-                        el.classList.add('active');
+                        if (!el.classList.contains('active')) el.classList.add('active');
                         el.style.opacity = opacity;
                     } else {
+                        if (el.classList.contains('active')) {
+                            el.classList.remove('active');
+                            el.style.opacity = 0;
+                        }
+                    }
+                } else {
+                    if (el.classList.contains('active')) {
                         el.classList.remove('active');
                         el.style.opacity = 0;
                     }
-                } else {
-                    el.classList.remove('active');
-                    el.style.opacity = 0;
                 }
             });
 
-            // Update depth markers
-            document.querySelectorAll('.depth-marker').forEach(marker => {
-                const sectionId = marker.dataset.section;
-                const section = sections.find(s => s.id === sectionId);
+            // Update depth markers using cache
+            markerCache.forEach(marker => {
+                const section = sections.find(s => s.id === marker.sectionId);
                 if (section && depth >= section.start && depth <= section.end) {
-                    marker.classList.add('active');
+                    if (!marker.el.classList.contains('active')) marker.el.classList.add('active');
                 } else {
-                    marker.classList.remove('active');
+                    if (marker.el.classList.contains('active')) marker.el.classList.remove('active');
                 }
             });
         }
