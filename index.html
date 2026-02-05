@@ -3284,6 +3284,25 @@
             { id: 'frontier', start: 9200, end: 10000 }
         ];
 
+        // ⚡ Bolt Optimization: Cache UI elements to avoid DOM thrashing
+        const uiCache = {
+            depthProgress: null,
+            depthMarkers: [],
+            scrollHint: null
+        };
+
+        // Initialize Cache
+        document.addEventListener('DOMContentLoaded', () => {
+            sections.forEach(s => {
+                s.el = document.getElementById(s.id);
+                s.lastOpacity = -1;
+                s.isActive = false;
+            });
+            uiCache.depthProgress = document.getElementById('depthProgress');
+            uiCache.depthMarkers = Array.from(document.querySelectorAll('.depth-marker'));
+            uiCache.scrollHint = document.getElementById('scrollHint');
+        });
+
         // ==========================================
         // 0. UTILS: SCRAMBLE TEXT & MAGNETIC
         // ==========================================
@@ -3592,6 +3611,12 @@
                 // Smooth depth interpolation
                 currentDepth += (targetDepth - currentDepth) * 0.08;
 
+                // ⚡ Bolt Optimization: Synchronize UI updates with render loop
+                // This prevents layout thrashing in the scroll event handler
+                // and ensures smooth interpolation of UI states
+                updateHUD(currentDepth);
+                updateDepthIndicator(currentDepth);
+
                 // Update camera Z based on depth
                 const normalizedDepth = currentDepth / maxDepth;
                 tunnelCamera.position.z = 100 - normalizedDepth * 1300;
@@ -3708,6 +3733,7 @@
         // ==========================================
         document.addEventListener('wheel', (e) => {
             // Find the currently active HUD section
+            // ⚡ Bolt Optimization: Use cached active check if possible, or query strictly necessary
             const activeSection = document.querySelector('.hud-section.active');
 
             if (activeSection) {
@@ -3742,20 +3768,16 @@
             // If we reach here, handle depth navigation
             e.preventDefault();
 
-            // Hide scroll hint after first scroll
-            const scrollHint = document.getElementById('scrollHint');
-            if (scrollHint && !scrollHint.classList.contains('hidden')) {
-                scrollHint.classList.add('hidden');
+            // Hide scroll hint after first scroll (Use Cache)
+            if (uiCache.scrollHint && !uiCache.scrollHint.classList.contains('hidden')) {
+                uiCache.scrollHint.classList.add('hidden');
             }
 
             // Update target depth based on scroll
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + e.deltaY * depthSensitivity / 10));
 
-            // Update HUD sections
-            updateHUD(currentDepth);
-
-            // Update depth indicator
-            updateDepthIndicator(currentDepth);
+            // ⚡ Bolt Optimization: Removed updateHUD() calls from blocking scroll handler
+            // Updates are now handled in the animation loop
 
         }, { passive: false });
 
@@ -3795,19 +3817,16 @@
             // Handle depth navigation
             e.preventDefault();
 
-            // Hide scroll hint
-            const scrollHint = document.getElementById('scrollHint');
-            if (scrollHint && !scrollHint.classList.contains('hidden')) {
-                scrollHint.classList.add('hidden');
+            // Hide scroll hint (Use Cache)
+            if (uiCache.scrollHint && !uiCache.scrollHint.classList.contains('hidden')) {
+                uiCache.scrollHint.classList.add('hidden');
             }
 
             // Update depth - HYPER SENSITIVITY for mobile (5x multiplier)
             targetDepth = Math.max(0, Math.min(maxDepth, targetDepth + deltaY * 5.0));
             touchStartY = touchY;
 
-            // Update HUD
-            updateHUD(currentDepth);
-            updateDepthIndicator(currentDepth);
+            // ⚡ Bolt Optimization: Removed updateHUD() calls from touch handler
 
         }, { passive: false });
 
@@ -3826,55 +3845,58 @@
         // ==========================================
         function updateHUD(depth) {
             sections.forEach(s => {
-                const el = document.getElementById(s.id);
+                // ⚡ Bolt Optimization: Use cached element and dirty checking
+                const el = s.el;
                 if (!el) return;
 
                 const fadeRange = 200; // Depth units for fade in/out
+                let opacity = 0;
 
                 if (depth >= s.start - fadeRange && depth <= s.end + fadeRange) {
-                    // Calculate opacity based on position within section
-                    let opacity = 1;
-
+                    opacity = 1;
                     if (depth < s.start) {
-                        // Fading in
                         opacity = 1 - (s.start - depth) / fadeRange;
                     } else if (depth > s.end) {
-                        // Fading out
                         opacity = 1 - (depth - s.end) / fadeRange;
                     }
-
                     opacity = Math.max(0, Math.min(1, opacity));
+                }
 
-                    if (opacity > 0) {
+                // Dirty check: Only update DOM if opacity changed significantly
+                if (Math.abs(opacity - s.lastOpacity) > 0.005) {
+                    el.style.opacity = opacity;
+                    s.lastOpacity = opacity;
+
+                    if (opacity > 0 && !s.isActive) {
                         el.classList.add('active');
-                        el.style.opacity = opacity;
-                    } else {
+                        s.isActive = true;
+                    } else if (opacity <= 0 && s.isActive) {
                         el.classList.remove('active');
-                        el.style.opacity = 0;
+                        s.isActive = false;
                     }
-                } else {
-                    el.classList.remove('active');
-                    el.style.opacity = 0;
                 }
             });
 
-            // Update depth markers
-            document.querySelectorAll('.depth-marker').forEach(marker => {
+            // Update depth markers (Use Cache)
+            uiCache.depthMarkers.forEach(marker => {
                 const sectionId = marker.dataset.section;
                 const section = sections.find(s => s.id === sectionId);
-                if (section && depth >= section.start && depth <= section.end) {
+                const isActive = (section && depth >= section.start && depth <= section.end);
+
+                // ClassList toggle is already optimized by browsers, but explicit check is fine
+                if (isActive && !marker.classList.contains('active')) {
                     marker.classList.add('active');
-                } else {
+                } else if (!isActive && marker.classList.contains('active')) {
                     marker.classList.remove('active');
                 }
             });
         }
 
         function updateDepthIndicator(depth) {
-            const progress = document.getElementById('depthProgress');
-            if (progress) {
+            // ⚡ Bolt Optimization: Use cache
+            if (uiCache.depthProgress) {
                 const percentage = (depth / maxDepth) * 100;
-                progress.style.height = percentage + '%';
+                uiCache.depthProgress.style.height = percentage + '%';
             }
         }
 
