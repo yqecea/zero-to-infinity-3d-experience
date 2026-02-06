@@ -3284,6 +3284,35 @@
             { id: 'frontier', start: 9200, end: 10000 }
         ];
 
+        // ⚡ BOLT: Cache DOM elements to avoid querySelector in animation loops
+        const uiCache = {
+            depthMarkers: [],
+            depthProgress: null,
+            scrollHint: null,
+            speedLines: null,
+            activeSection: null
+        };
+
+        // Initialize Cache
+        // ⚡ BOLT: Run immediately since script is at end of body
+        {
+            uiCache.depthProgress = document.getElementById('depthProgress');
+            uiCache.scrollHint = document.getElementById('scrollHint');
+            uiCache.speedLines = document.getElementById('speedLines');
+            uiCache.depthMarkers = Array.from(document.querySelectorAll('.depth-marker'));
+
+            sections.forEach(s => {
+                s.el = document.getElementById(s.id);
+                s.isActive = false;
+                s.lastOpacity = 0;
+            });
+
+            // Link markers to sections for O(1) lookup
+            uiCache.depthMarkers.forEach(marker => {
+                marker._section = sections.find(s => s.id === marker.dataset.section);
+            });
+        }
+
         // ==========================================
         // 0. UTILS: SCRAMBLE TEXT & MAGNETIC
         // ==========================================
@@ -3707,8 +3736,8 @@
         // 3. SCROLL → DEPTH NAVIGATION (Smart Scroll)
         // ==========================================
         document.addEventListener('wheel', (e) => {
-            // Find the currently active HUD section
-            const activeSection = document.querySelector('.hud-section.active');
+            // ⚡ BOLT: Use cached active section
+            const activeSection = uiCache.activeSection;
 
             if (activeSection) {
                 // Check if the scroll target is inside the active section
@@ -3743,9 +3772,8 @@
             e.preventDefault();
 
             // Hide scroll hint after first scroll
-            const scrollHint = document.getElementById('scrollHint');
-            if (scrollHint && !scrollHint.classList.contains('hidden')) {
-                scrollHint.classList.add('hidden');
+            if (uiCache.scrollHint && !uiCache.scrollHint.classList.contains('hidden')) {
+                uiCache.scrollHint.classList.add('hidden');
             }
 
             // Update target depth based on scroll
@@ -3778,7 +3806,8 @@
             const deltaY = touchStartY - touchY;
 
             // Check if inside scrollable section content
-            const activeSection = document.querySelector('.hud-section.active');
+            // ⚡ BOLT: Use cached active section
+            const activeSection = uiCache.activeSection;
             if (activeSection) {
                 const scrollTop = activeSection.scrollTop;
                 const scrollHeight = activeSection.scrollHeight;
@@ -3796,9 +3825,8 @@
             e.preventDefault();
 
             // Hide scroll hint
-            const scrollHint = document.getElementById('scrollHint');
-            if (scrollHint && !scrollHint.classList.contains('hidden')) {
-                scrollHint.classList.add('hidden');
+            if (uiCache.scrollHint && !uiCache.scrollHint.classList.contains('hidden')) {
+                uiCache.scrollHint.classList.add('hidden');
             }
 
             // Update depth - HYPER SENSITIVITY for mobile (5x multiplier)
@@ -3825,8 +3853,12 @@
         // 4. HUD OVERLAY CONTROLLER
         // ==========================================
         function updateHUD(depth) {
+            // ⚡ BOLT: Reset active section tracking for this frame
+            let foundActive = false;
+
             sections.forEach(s => {
-                const el = document.getElementById(s.id);
+                // ⚡ BOLT: Use cached element
+                const el = s.el;
                 if (!el) return;
 
                 const fadeRange = 200; // Depth units for fade in/out
@@ -3846,32 +3878,63 @@
                     opacity = Math.max(0, Math.min(1, opacity));
 
                     if (opacity > 0) {
-                        el.classList.add('active');
-                        el.style.opacity = opacity;
+                        // ⚡ BOLT: Only write to DOM if state changes
+                        if (!s.isActive) {
+                            el.classList.add('active');
+                            s.isActive = true;
+                        }
+
+                        // Track the primary active section (highest opacity or first visible)
+                        if (!foundActive && opacity > 0.5) {
+                            uiCache.activeSection = el;
+                            foundActive = true;
+                        }
+
+                        // Avoid layout thrashing by checking value
+                        if (Math.abs(s.lastOpacity - opacity) > 0.01) {
+                            el.style.opacity = opacity;
+                            s.lastOpacity = opacity;
+                        }
                     } else {
-                        el.classList.remove('active');
-                        el.style.opacity = 0;
+                        if (s.isActive) {
+                            el.classList.remove('active');
+                            s.isActive = false;
+                            el.style.opacity = 0;
+                            s.lastOpacity = 0;
+                        }
                     }
                 } else {
-                    el.classList.remove('active');
-                    el.style.opacity = 0;
+                    if (s.isActive) {
+                        el.classList.remove('active');
+                        s.isActive = false;
+                        el.style.opacity = 0;
+                        s.lastOpacity = 0;
+                    }
                 }
             });
 
+            // If no section is active (e.g. in transition), clear the reference
+            if (!foundActive) {
+                uiCache.activeSection = null;
+            }
+
             // Update depth markers
-            document.querySelectorAll('.depth-marker').forEach(marker => {
-                const sectionId = marker.dataset.section;
-                const section = sections.find(s => s.id === sectionId);
-                if (section && depth >= section.start && depth <= section.end) {
-                    marker.classList.add('active');
-                } else {
-                    marker.classList.remove('active');
-                }
-            });
+            // ⚡ BOLT: Use cached markers and pre-linked sections
+            if (uiCache.depthMarkers) {
+                uiCache.depthMarkers.forEach(marker => {
+                    const section = marker._section;
+                    if (section && depth >= section.start && depth <= section.end) {
+                        marker.classList.add('active');
+                    } else {
+                        marker.classList.remove('active');
+                    }
+                });
+            }
         }
 
         function updateDepthIndicator(depth) {
-            const progress = document.getElementById('depthProgress');
+            // ⚡ BOLT: Use cached element
+            const progress = uiCache.depthProgress;
             if (progress) {
                 const percentage = (depth / maxDepth) * 100;
                 progress.style.height = percentage + '%';
