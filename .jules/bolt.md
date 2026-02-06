@@ -1,0 +1,3 @@
+## 2026-02-06 - Synchronous Script Initialization
+**Learning:** The application's main script is located at the end of the `<body>` tag. Functions like `updateHUD(0)` are called synchronously at the end of the script execution to set the initial state. Wrapping initialization logic (like DOM caching) in `DOMContentLoaded` listeners causes a race condition where the initial state functions run before the cache is populated, resulting in a broken initial render (e.g., invisible Hero section).
+**Action:** When initializing global caches or state in this architecture, execute the initialization block synchronously within the script body (or ensure state-setting functions are also deferred) to guarantee that dependencies are available when called.
